@@ -880,6 +880,7 @@ export default function DashboardExerciseBlock({
   }, [sessionCount]);
 
   const [historyOffset, setHistoryOffset] = useState(0);
+  const [slideDirection, setSlideDirection] = useState<"older" | "newer" | null>(null);
 
   const sessionLimit = useMemo(
     () => parseSessionCount(effectiveSessionCount),
@@ -900,17 +901,20 @@ export default function DashboardExerciseBlock({
   const handleGoOlder = useCallback(() => {
     if (sessionLimit === null) return;
     setSelectedDotIndex(null);
+    setSlideDirection("older");
     setHistoryOffset((prev) => Math.min(maxHistoryOffset, prev + sessionLimit));
   }, [maxHistoryOffset, sessionLimit]);
 
   const handleGoNewer = useCallback(() => {
     if (sessionLimit === null) return;
     setSelectedDotIndex(null);
+    setSlideDirection("newer");
     setHistoryOffset((prev) => Math.max(0, prev - sessionLimit));
   }, [sessionLimit]);
 
   useEffect(() => {
     setHistoryOffset(0);
+    setSlideDirection(null);
     setSelectedDotIndex(null);
   }, [effectiveSessionCount, id]);
 
@@ -1500,11 +1504,8 @@ export default function DashboardExerciseBlock({
     (props: AxisTickProps) => {
       const idx = props.index ?? 0;
       const lastIdx = chartData.length - 1;
-      if (xAxisTickStep > 1 && idx !== 0 && idx !== lastIdx) {
-        const minDistanceFromLast = Math.ceil(xAxisTickStep / 2);
-        if (idx % xAxisTickStep !== 0 || lastIdx - idx < minDistanceFromLast) {
-          return <g />;
-        }
+      if (xAxisTickStep > 1 && (lastIdx - idx) % xAxisTickStep !== 0) {
+        return <g />;
       }
       return renderDateAxisTick(props);
     },
@@ -1703,6 +1704,31 @@ export default function DashboardExerciseBlock({
             onTouchEndCapture={handleTouchEnd}
           >
             {!isLoadingData && !fetchError && chartData.length > 0 ? (
+              <div
+                key={clampedHistoryOffset}
+                className="w-full h-full"
+                style={
+                  slideDirection
+                    ? {
+                        animation: `${
+                          slideDirection === "older"
+                            ? "gliftSlideFromLeft"
+                            : "gliftSlideFromRight"
+                        } 220ms cubic-bezier(0.22, 1, 0.36, 1)`,
+                      }
+                    : undefined
+                }
+              >
+                <style>{`
+                  @keyframes gliftSlideFromLeft {
+                    from { opacity: 0.25; transform: translateX(-18px); }
+                    to { opacity: 1; transform: translateX(0); }
+                  }
+                  @keyframes gliftSlideFromRight {
+                    from { opacity: 0.25; transform: translateX(18px); }
+                    to { opacity: 1; transform: translateX(0); }
+                  }
+                `}</style>
               <ResponsiveContainer width="100%" height="100%" className="dashboard-exercise-chart">
                 <AreaChart
                   data={chartData}
@@ -1776,6 +1802,7 @@ export default function DashboardExerciseBlock({
                   />
                 </AreaChart>
               </ResponsiveContainer>
+              </div>
             ) : null}
 
             {selectedDot && typeof selectedDot.cx === "number" && typeof selectedDot.cy === "number" ? (
