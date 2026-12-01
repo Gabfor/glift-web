@@ -27,15 +27,13 @@ import {
   type StatVignetteKey,
 } from "@/constants/statVignettes";
 
-const SESSION_OPTIONS = [
-  { value: "5", label: "5 dernières séances" },
-  { value: "7", label: "7 dernières séances" },
-  { value: "10", label: "10 dernières séances" },
-] as const;
+import {
+  DEFAULT_SESSION_VALUE,
+  SESSION_OPTIONS,
+  sessionOptionFromDb,
+  type SessionOptionValue as SessionValue,
+} from "@/constants/sessionOptions";
 
-type SessionValue = (typeof SESSION_OPTIONS)[number]["value"];
-
-const DEFAULT_SESSION_VALUE: SessionValue = "7";
 const FALLBACK_CURVE_VALUE: CurveOptionValue = CURVE_OPTIONS[0].value;
 
 type TrainingExercise = {
@@ -842,13 +840,8 @@ export default function DashboardClient({
         // Let's verify what PreferencesSection saves.
         setWeightUnit(rawUnit === "lb" ? "lb" : "kg");
         const rawSessionCount = userPreferencesResponse.data?.default_session_count;
-        if (rawSessionCount) {
-          const stringVal = String(rawSessionCount);
-          if (SESSION_OPTIONS.some((o) => o.value === stringVal)) {
-            setDefaultSessionCount(stringVal as SessionValue);
-          } else {
-            setDefaultSessionCount(DEFAULT_SESSION_VALUE);
-          }
+        if (rawSessionCount !== null && rawSessionCount !== undefined) {
+          setDefaultSessionCount(sessionOptionFromDb(rawSessionCount));
         }
       }
 

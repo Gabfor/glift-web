@@ -18,6 +18,12 @@ import {
 } from "@/constants/curveOptions"
 import StatVignettesFields from "@/components/dashboard/StatVignettesFields"
 import {
+  DEFAULT_SESSION_VALUE,
+  SESSION_OPTIONS,
+  sessionOptionFromDb,
+  sessionOptionToDb,
+} from "@/constants/sessionOptions"
+import {
   DEFAULT_STAT_VIGNETTES,
   sanitizeStatVignettes,
   type StatVignetteKey,
@@ -106,7 +112,7 @@ const createInitialState = (): PreferencesState => ({
   showEffort: true,
   showMateriel: true,
   showRepos: true,
-  sessionCount: "7",
+  sessionCount: DEFAULT_SESSION_VALUE,
   communications: COMMUNICATION_FIELDS.reduce(
     (acc, field) => {
       acc[field.key] = false
@@ -146,10 +152,7 @@ const createStateFromPreferences = (
     showEffort: row.show_effort ?? base.showEffort,
     showMateriel: row.show_materiel ?? base.showMateriel,
     showRepos: row.show_repos ?? base.showRepos,
-    sessionCount:
-      row.default_session_count && String(row.default_session_count) !== "15"
-        ? String(row.default_session_count)
-        : base.sessionCount,
+    sessionCount: sessionOptionFromDb(row.default_session_count),
     communications,
   }
 }
@@ -190,7 +193,7 @@ export default function PreferencesSection() {
 
   const [weightUnit, setWeightUnit] = useState<WeightUnit>(initialStateRef.current.weightUnit)
   const [weightTouched, setWeightTouched] = useState(false)
-  const [sessionCount, setSessionCount] = useState<string>("7")
+  const [sessionCount, setSessionCount] = useState<string>(DEFAULT_SESSION_VALUE)
   const [defaultCurve, setDefaultCurve] = useState<CurveOptionValue>(
     initialStateRef.current.defaultCurve,
   )
@@ -325,7 +328,7 @@ export default function PreferencesSection() {
         newsletter_shop: communications.shop,
         newsletter_store: communications.store,
         survey: communications.surveys,
-        default_session_count: sessionCount ? parseInt(sessionCount) : null,
+        default_session_count: sessionOptionToDb(sessionCount),
       }
 
       const { data: existingDashboard } = await supabase
@@ -450,11 +453,7 @@ export default function PreferencesSection() {
                     setSessionCount(value)
                     setShowSuccessMessage(false)
                   }}
-                  options={[
-                    { value: "5", label: "5 dernières séances" },
-                    { value: "7", label: "7 dernières séances" },
-                    { value: "10", label: "10 dernières séances" },
-                  ]}
+                  options={[...SESSION_OPTIONS]}
                   touched={false}
                   setTouched={() => { }}
                   clearable={false}

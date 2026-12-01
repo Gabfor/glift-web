@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useMemo } from "react";
 import type { KeyboardEvent } from "react";
+import { usePathname } from "next/navigation";
 import Image from "next/image";
 import clsx from "clsx";
 import ChevronIcon from "/public/icons/chevron.svg";
@@ -37,6 +38,7 @@ export default function AdminDropdown({
   defaultScrollToValue,
   menuMaxHeightClassName = "max-h-[220px]",
   placement = "bottom",
+  isAdmin,
 }: {
   label: string;
   options: DropdownOption[];
@@ -58,7 +60,18 @@ export default function AdminDropdown({
   defaultScrollToValue?: string;
   menuMaxHeightClassName?: string;
   placement?: DropdownPlacement;
+  isAdmin?: boolean;
 }) {
+  const pathname = usePathname();
+  const isPageAdmin =
+    isAdmin ??
+    (pathname?.startsWith("/admin") ||
+      (typeof window !== "undefined" &&
+        window.location.hostname.startsWith("admin.")));
+  const focusRingClass = isPageAdmin ? "ring-[#5D6499]" : "ring-[#A1A5FD]";
+  const focusRingOnFocusClass = isPageAdmin
+    ? "focus:ring-[#5D6499]"
+    : "focus:ring-[#A1A5FD]";
   const [open, setOpen] = useState(false);
   const [openUpwards, setOpenUpwards] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -176,7 +189,7 @@ export default function AdminDropdown({
 
   // Définir bordure normale (hors succès)
   const defaultBorder =
-    "border-[#D7D4DC] hover:border-[#C2BFC6] focus:border-transparent focus:ring-2 focus:ring-[#5D6499]";
+    `border-[#D7D4DC] hover:border-[#C2BFC6] focus:border-transparent focus:ring-2 ${focusRingOnFocusClass}`;
 
   const maxInputLength = useMemo(() => {
     if (inputLength) {
@@ -382,7 +395,7 @@ export default function AdminDropdown({
           bg-white
           transition-colors duration-150
           focus:outline-none
-          ${open ? "border-transparent ring-2 ring-[#5D6499]" : (success ? "border-[#00D591] hover:border-[#00D591] focus:border-transparent focus:ring-2 focus:ring-[#5D6499]" : defaultBorder)}
+          ${open ? `border-transparent ring-2 ${focusRingClass}` : (success ? `border-[#00D591] hover:border-[#00D591] focus:border-transparent focus:ring-2 ${focusRingOnFocusClass}` : defaultBorder)}
           ${buttonClassName}
         `}
       >

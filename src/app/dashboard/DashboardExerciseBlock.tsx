@@ -20,6 +20,12 @@ import Modal from "@/components/ui/Modal";
 import ModalMessage from "@/components/ui/ModalMessage";
 import TextField from "@/components/account/fields/TextField";
 import { CURVE_OPTIONS, type CurveOptionValue } from "@/constants/curveOptions";
+import {
+  DEFAULT_SESSION_VALUE,
+  SESSION_OPTIONS,
+  isValidSessionOption,
+  parseSessionCount,
+} from "@/constants/sessionOptions";
 import { useUser } from "@/context/UserContext";
 import { createClient } from "@/lib/supabaseClient";
 import DashboardRecordCard from "@/components/dashboard/DashboardRecordCard";
@@ -77,19 +83,9 @@ type AggregatedSessionMetrics = {
 
 
 
-export const SESSION_OPTIONS = [
-  { value: "5", label: "5 dernières séances" },
-  { value: "7", label: "7 dernières séances" },
-  { value: "10", label: "10 dernières séances" },
-] as const;
-
+export { SESSION_OPTIONS };
 export const DESKTOP_SESSION_OPTIONS = SESSION_OPTIONS;
 export const MOBILE_SESSION_OPTIONS = SESSION_OPTIONS;
-
-const parseSessionCount = (value: string): number => {
-  const parsed = Number.parseInt(value, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-};
 
 const roundValue = (value: number): number => Math.round(value * 100) / 100;
 
@@ -339,6 +335,7 @@ const formatTooltipDate = (value: unknown): string => {
 type AxisTickProps = {
   x: number;
   y: number;
+  index?: number;
   payload: { value: string };
 };
 
@@ -644,6 +641,7 @@ export default function DashboardExerciseBlock({
   const [favoriteRecordTypes, setFavoriteRecordTypes] = useState<Set<string>>(new Set());
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [isMobile, setIsMobile] = useState(false);
+  const [chartContainerWidth, setChartContainerWidth] = useState(0);
 
   type ActiveDotInfo = {
     index: number;
@@ -664,6 +662,30 @@ export default function DashboardExerciseBlock({
     updateMatch();
     media.addEventListener("change", updateMatch);
     return () => media.removeEventListener("change", updateMatch);
+  }, []);
+
+  useEffect(() => {
+    const container = chartContainerRef.current;
+    if (!container) return;
+
+    const updateWidth = () => {
+      setChartContainerWidth(container.clientWidth);
+    };
+    updateWidth();
+
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateWidth);
+      return () => window.removeEventListener("resize", updateWidth);
+    }
+
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry) {
+        setChartContainerWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(container);
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
@@ -851,11 +873,46 @@ export default function DashboardExerciseBlock({
   const sessionOptions = SESSION_OPTIONS;
 
   const effectiveSessionCount = useMemo(() => {
-    if (sessionCount === "5" || sessionCount === "7" || sessionCount === "10") {
+    if (isValidSessionOption(sessionCount)) {
       return sessionCount;
     }
-    return "7";
+    return DEFAULT_SESSION_VALUE;
   }, [sessionCount]);
+
+  const [historyOffset, setHistoryOffset] = useState(0);
+
+  const sessionLimit = useMemo(
+    () => parseSessionCount(effectiveSessionCount),
+    [effectiveSessionCount],
+  );
+
+  const maxHistoryOffset = useMemo(() => {
+    if (sessionLimit === null) {
+      return 0;
+    }
+    return Math.max(0, rawSessions.length - sessionLimit);
+  }, [rawSessions.length, sessionLimit]);
+
+  const clampedHistoryOffset = Math.min(historyOffset, maxHistoryOffset);
+  const canGoOlder = sessionLimit !== null && clampedHistoryOffset < maxHistoryOffset;
+  const canGoNewer = sessionLimit !== null && clampedHistoryOffset > 0;
+
+  const handleGoOlder = useCallback(() => {
+    if (sessionLimit === null) return;
+    setSelectedDotIndex(null);
+    setHistoryOffset((prev) => Math.min(maxHistoryOffset, prev + sessionLimit));
+  }, [maxHistoryOffset, sessionLimit]);
+
+  const handleGoNewer = useCallback(() => {
+    if (sessionLimit === null) return;
+    setSelectedDotIndex(null);
+    setHistoryOffset((prev) => Math.max(0, prev - sessionLimit));
+  }, [sessionLimit]);
+
+  useEffect(() => {
+    setHistoryOffset(0);
+    setSelectedDotIndex(null);
+  }, [effectiveSessionCount, id]);
 
   // Load favorites from local storage
   // Load favorites from local storage
@@ -1083,9 +1140,8 @@ export default function DashboardExerciseBlock({
 
   useEffect(() => {
     const userId = user?.id ?? null;
-    const sessionLimit = parseSessionCount(effectiveSessionCount);
 
-    if (!userId || sessionLimit === 0) {
+    if (!userId) {
       setRawSessions([]);
       setFetchError(null);
       setIsLoadingData(false);
@@ -1200,9 +1256,16 @@ export default function DashboardExerciseBlock({
       return dateA - dateB;
     });
 
-    const limit = parseSessionCount(effectiveSessionCount);
-    // Take the last N sessions for the chart
-    const chartSessions = sortedSessions.slice(-limit);
+    const limit = sessionLimit;
+    const totalSessions = sortedSessions.length;
+    // Take the requested window of sessions for the chart
+    const chartSessions =
+      limit === null
+        ? sortedSessions
+        : sortedSessions.slice(
+            Math.max(0, totalSessions - clampedHistoryOffset - limit),
+            totalSessions - clampedHistoryOffset,
+          );
 
     const computedChartData = chartSessions
       .map((session) => {
@@ -1227,8 +1290,9 @@ export default function DashboardExerciseBlock({
       })
       .filter((point) => point !== null) as ChartPoint[];
 
-    // Padding logic to center points
-    const missing = Math.max(0, limit - computedChartData.length);
+    // Padding logic to center points on compact windows (5, 7, 10)
+    const missing =
+      limit !== null && limit <= 10 ? Math.max(0, limit - computedChartData.length) : 0;
     const padBefore = Math.floor(missing / 2);
     const padAfter = missing - padBefore;
 
@@ -1295,7 +1359,7 @@ export default function DashboardExerciseBlock({
 
     const computedRecords = CURVE_OPTIONS.map(({ value }) => bestRecordsMap[value]);
     setRecords(computedRecords);
-  }, [curveType, currentUnit, rawSessions, weightUnit, effectiveSessionCount]);
+  }, [curveType, currentUnit, rawSessions, weightUnit, sessionLimit, clampedHistoryOffset]);
 
   // Ref to track if we've already prioritized the favorite on load
   const hasPrioritizedRef = useRef(false);
@@ -1420,6 +1484,33 @@ export default function DashboardExerciseBlock({
     left: 0
   }), [isMobile]);
 
+  const xAxisTickStep = useMemo(() => {
+    if (chartData.length <= 10) {
+      return 1;
+    }
+    const rightMargin = isMobile ? 10 : 20;
+    const plotWidth = Math.max(0, chartContainerWidth - yAxisWidth - rightMargin);
+    const maxVisibleTicks = plotWidth > 0 ? Math.max(2, Math.floor(plotWidth / 38)) : 10;
+    return chartData.length > maxVisibleTicks
+      ? Math.ceil(chartData.length / maxVisibleTicks)
+      : 1;
+  }, [chartContainerWidth, chartData.length, isMobile, yAxisWidth]);
+
+  const renderAdaptiveDateAxisTick = useCallback(
+    (props: AxisTickProps) => {
+      const idx = props.index ?? 0;
+      const lastIdx = chartData.length - 1;
+      if (xAxisTickStep > 1 && idx !== 0 && idx !== lastIdx) {
+        const minDistanceFromLast = Math.ceil(xAxisTickStep / 2);
+        if (idx % xAxisTickStep !== 0 || lastIdx - idx < minDistanceFromLast) {
+          return <g />;
+        }
+      }
+      return renderDateAxisTick(props);
+    },
+    [chartData.length, xAxisTickStep],
+  );
+
   const currentRecord = records[currentRecordIndex] ?? null;
   const recordUnitLabel = currentRecord ? (currentRecord.curveType.includes("poids") ? (weightUnit === "kg" ? "Kg" : "Lb") : "Rép.") : "";
   const recordNumericValue = typeof currentRecord?.value === "number" ? currentRecord.value : null;
@@ -1515,6 +1606,44 @@ export default function DashboardExerciseBlock({
             {name}
           </h2>
           <div className="flex items-center gap-2 sm:gap-[20px] shrink-0">
+            {canGoOlder || canGoNewer || sessionLimit === null ? (
+              <div className="flex items-center gap-1">
+                <Tooltip content="Séances précédentes">
+                  <button
+                    type="button"
+                    onClick={handleGoOlder}
+                    disabled={!canGoOlder}
+                    aria-label="Séances précédentes"
+                    className={`w-[26px] h-[26px] flex items-center justify-center rounded-[6px] transition-colors ${
+                      canGoOlder
+                        ? "text-[#3A416F] hover:text-[#7069FA] hover:bg-[#F4F3FF] cursor-pointer"
+                        : "text-[#D7D4DC] cursor-default"
+                    }`}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="15 18 9 12 15 6" />
+                    </svg>
+                  </button>
+                </Tooltip>
+                <Tooltip content="Séances suivantes">
+                  <button
+                    type="button"
+                    onClick={handleGoNewer}
+                    disabled={!canGoNewer}
+                    aria-label="Séances suivantes"
+                    className={`w-[26px] h-[26px] flex items-center justify-center rounded-[6px] transition-colors ${
+                      canGoNewer
+                        ? "text-[#3A416F] hover:text-[#7069FA] hover:bg-[#F4F3FF] cursor-pointer"
+                        : "text-[#D7D4DC] cursor-default"
+                    }`}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="9 18 15 12 9 6" />
+                    </svg>
+                  </button>
+                </Tooltip>
+              </div>
+            ) : null}
             <Tooltip content="Nombre de séances">
               <DashboardExerciseDropdown
                 value={effectiveSessionCount}
@@ -1596,7 +1725,7 @@ export default function DashboardExerciseBlock({
 
                   <XAxis
                     dataKey="date"
-                    tick={renderDateAxisTick}
+                    tick={renderAdaptiveDateAxisTick}
                     tickMargin={18}
                     axisLine={false}
                     tickLine={false}
@@ -1634,7 +1763,7 @@ export default function DashboardExerciseBlock({
                     fillOpacity={1}
                     fill={`url(#gradient-${id})`}
                     isAnimationActive={false}
-                    dot={renderDashboardExerciseDotWithSelection(CHART_DOT_RADIUS)}
+                    dot={chartData.length > 20 ? false : renderDashboardExerciseDotWithSelection(CHART_DOT_RADIUS)}
                     activeDot={selectedDotIndex !== null ? false : renderDashboardExerciseDot(CHART_ACTIVE_DOT_RADIUS)}
                   />
                   <RechartsTooltip
